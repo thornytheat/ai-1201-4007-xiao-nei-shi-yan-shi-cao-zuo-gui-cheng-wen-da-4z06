@@ -8,6 +8,23 @@
 `POST /answer/batch` 接收最多 30 个无会话请求，返回逐条结果与汇总。
 `POST /answer/inspect` 返回查询归一、来源、许可过滤、召回和排序的统计，需要运营角色。
 
+## 整场预约
+
+当请求 `context.reservation` 提供半开窗口 `[start, until)`（UTC Unix 秒）时，`POST /answer`
+进入整场预约判定，而不是单点查询。系统按发布时间线把窗口在每个生效发布时刻切成若干段，
+每段只引用治理该段的那个版本（回执中的 `cursor`/`generation`/`edition_digest` 随段标注），
+整场答复不混用发版前后的档案。
+
+- 开场登记对应第一段，其结论在段内锁定、不可改办；第一段找不到可引用条文时整场直接待复核，
+  原因码为 `opening-registration-cannot-be-reissued`。
+- 其余任一段找不到有权且在有效期内的条文，整场为 `manual-review`，原因码
+  `reservation-segment-without-citable-paragraph`，并在 `reservation.uncovered_segments` 列出缺口段。
+- 每段的引用 `edition` 必须等于该段版本的 `generation`，跨发布边界的引用直接拒绝。
+- 非运营角色只能评估 `until` 不晚于当前时钟的预约；运营角色可显式回放历史或未来视图。
+- 整场预约不接受 `session`/`turn`。规程未变时，同一预约重试返回同一 `receipt`，
+  账本只保留一条 deliverable；发布或回滚改变时间线后重试会重算并产生新回执。
+- 回执的 `reservation` 块给出分段、每段结论、缺口段、开场状态与来源出处（`source_provenance`）。
+
 ## 发布与回滚
 
 `POST /publications` 需要 `expected_cursor`、`effective` 和 `patch`。

@@ -25,12 +25,20 @@ def human_demo(sample):
         startup = runtime.seed(sample)
         normal = runtime.decide(sample['request'], actor)
         preflight = runtime.diagnostics(sample['request'], actor)
+        # A whole reservation that crosses the upcoming edition activation.
+        cross_edition = {'text': sample['request']['text'],
+                         'context': {**sample['request']['context'],
+                                     'reservation': [sample['clock'] - 2000, sample['clock']]},
+                         'limit': sample['request']['limit']}
+        reservation = runtime.decide(cross_edition, actor)
         update = runtime.publish(sample['incident'])
         degraded = runtime.decide(sample['request'],actor)
+        held_reservation = runtime.decide(cross_edition, actor)
         restored = runtime.rollback({'expected_cursor':update['cursor'], 'effective':sample['clock'],
                                      'generation':startup['generation']})
         resumed = runtime.decide(sample['request'],actor)
-        return {'normal':normal,'diagnostics':preflight,'update':update,'degraded':degraded,
+        return {'normal':normal,'diagnostics':preflight,'reservation':reservation,
+                'update':update,'degraded':degraded,'held_reservation':held_reservation,
                 'restored':restored,'resumed':resumed}
 
 

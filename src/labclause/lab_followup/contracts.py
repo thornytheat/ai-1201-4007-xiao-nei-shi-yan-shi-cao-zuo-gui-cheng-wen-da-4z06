@@ -100,4 +100,9 @@ def operating_context(submitted):
     if 'request_reference' in submitted:
         request_reference = submitted['request_reference']
         checked['request_reference'] = wording(request_reference, 'request reference', 96)
+    if 'reservation' in submitted:
+        # Whole-booking window, half-open [start, until); validated structurally
+        # here and sliced against the publication timeline by reservation_desk.
+        window = Window.parse(submitted['reservation'], 'reservation window')
+        checked['reservation'] = [window.start, window.stop]
     return checked

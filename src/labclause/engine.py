@@ -10,6 +10,8 @@ from .clause_windows import service as recall
 from .bench_roles import service as gate
 from .answer_sources import service as order
 from .cited_response import service as dispatch
+from .reservation_desk import service as booking
+from .reservation_desk.contracts import ReservationWindow, slice_window
 
 
 class BenchDesk:
@@ -62,6 +64,10 @@ class BenchDesk:
         return query, frame, entry, admitted, denials, offers, visibility
 
     def decide(self, raw, actor):
+        envelope = object_value(raw, 'request')
+        context = object_value(envelope.get('context', {}), 'context')
+        if 'reservation' in context:
+            return self.decide_reservation(raw, actor)
         query, frame, entry, admitted, denials, offers, visibility = self._read(raw, actor)
         choice = order.rank(query,offers,entry,frame)
         overview = recall.compare_recall(query,offers)
@@ -71,6 +77,41 @@ class BenchDesk:
         receipt = dispatch.seal_receipt(payload,request_id)
         next_turn = (query.session,query.turn,visibility,next_anchor) if query.session else None
         return self.store.record(actor.key,request_id,entry.manual_release,receipt,next_turn)
+
+    def decide_reservation(self, raw, actor):
+        """Answer whether a whole reservation can be carried through to close.
+
+        The booking window is sliced against the publication timeline so every
+        segment is answered solely from the release governing it. A single
+        segment without a citable paragraph (the opening segment in particular)
+        forces the whole reservation to manual review. Retrying an unchanged
+        booking returns the same receipt through the deliverables ledger.
+        """
+        envelope = object_value(raw, 'request')
+        now = self.clock()
+        if wording(envelope.get('session', ''), 'session', 80) or integer(envelope.get('turn', 0), 'turn'):
+            raise InputError('whole reservations do not support session turns')
+        context = object_value(envelope.get('context', {}), 'context')
+        window = ReservationWindow.parse(object_value(context, 'context')['reservation'],
+                                         'reservation window')
+        if not actor.operator and window.until > now:
+            raise InputError('only operators can evaluate a reservation beyond the current clock')
+        # Normalize once: this validates text/limit and parses every context
+        # field, including the reservation window, against the current frame.
+        head_frame, head_cursor = self.store.frame(now)
+        normalized = intake.preflight(envelope, actor, head_frame, now, '')
+        notices = self.store.timeline()
+        segments = slice_window(window, notices)
+        if not segments:
+            raise InputError('reservation window produced no evaluable segment')
+        verdicts = tuple(booking.evaluate_segment(self.store, actor, envelope, segment)
+                         for segment in segments)
+        payload = booking.assemble_reservation(normalized, window, segments, verdicts)
+        payload['cursor'] = head_cursor
+        request_id = booking.reservation_identity(raw, normalized, window, segments)
+        receipt = booking.seal_reservation(payload, request_id)
+        release = head_frame.manual_release
+        return self.store.record(actor.key, request_id, release, receipt)
 
     def batch(self, body, actor):
         submitted = rows(body, 'queries', 30)

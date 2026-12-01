@@ -10,11 +10,17 @@
 | M4 | bench_roles | 过滤不符合执行约束的记录 | `src/labclause/bench_roles/restrictions.py` | `tests/test_bench_roles.py` |
 | M5 | answer_sources | 择优与明确降级 | `src/labclause/answer_sources/ordering.py` | `tests/test_answer_sources.py` |
 | M6 | cited_response | 产出操作回执并汇总 | `src/labclause/cited_response/outcome.py` | `tests/test_cited_response.py` |
+| M7 | reservation_desk | 整场预约跨版切片与汇总 | `src/labclause/reservation_desk/service.py` | `tests/test_reservation_workflow.py`、`tests/test_reservation_slicing.py` |
 
 ## 退化边界
 
 | 边界 | 输入 | 风险 | 处理 | 代码位置 | 测试 |
 |---|---|---|---|---|---|
+| TRAP-61 | 预约跨过新版启用时刻 | 用发版前后混合档案出具整场答复 | 按发布时间线切段，每段锁定单一版本并校验引用 edition | `src/labclause/reservation_desk/contracts.py` | `tests/test_reservation_workflow.py::TestCrossEditionReservation::test_cross_edition_reservation_cites_each_segment_from_its_own_release` |
+| TRAP-62 | 开场登记段无可引用条文 | 中途补条文后改办开场 | 第一段结论锁定，缺口直接整场待复核 | `src/labclause/reservation_desk/service.py` | `tests/test_reservation_workflow.py::TestCrossEditionReservation::test_opening_registration_gap_blocks_even_when_later_segments_are_covered` |
+| TRAP-63 | 任一预约段召回为空 | 出具覆盖不全的整场答复 | 记录缺口段并将整场置为 manual-review | `src/labclause/reservation_desk/service.py` | `tests/test_reservation_workflow.py::TestCrossEditionReservation::test_missing_paragraph_in_any_segment_holds_the_whole_reservation` |
+| TRAP-64 | 同预约在规程未变时重试 | 重复发放回执 | 以请求、窗口与切段时间线生成稳定 token，复用 deliverables | `src/labclause/reservation_desk/service.py` | `tests/test_reservation_workflow.py::TestCrossEditionReservation::test_retry_of_unchanged_reservation_returns_the_same_receipt_once` |
+| TRAP-65 | 发布/回滚改变时间线 | 复用旧切段与旧回执 | 时间线驱动切段，发布与回滚后重算回执 | `src/labclause/engine.py` | `tests/test_reservation_workflow.py::TestCrossEditionReservation::test_rollback_splits_the_window_and_restores_the_old_edition` |
 | TRAP-45 | 组合字符、全角符号与 Emoji 混排 | 重写前后无法定位原文 | 保留原文 Unicode 区间 | `src/labclause/lab_followup/service.py` | `tests/test_lab_followup.py::TestRequest::test_unicode_offsets` |
 | TRAP-42 | 未来记录已到达但还未生效 | 提前参与结果 | 在读视图和候选来源按事件时间裁剪 | `src/labclause/handbook_revisions/selection.py` | `tests/test_handbook_revisions.py::TestEdition::test_future_record_is_absent_at_query_time` |
 | TRAP-26 | 旧游标与新游标竞争发布 | 覆盖当班变更 | 事务内对比游标并拒绝旧写入 | `src/labclause/handbook_revisions/service.py` | `tests/test_handbook_revisions.py::TestEdition::test_stale_publication_is_rejected` |

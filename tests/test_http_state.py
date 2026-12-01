@@ -67,3 +67,22 @@ class TestHttpAndPersistence(CaseData):
                 results.append('stale')
         self.assertCountEqual(results,[2,'stale'])
         self.assertEqual(len(self.desk.store.timeline()),2)
+
+    def test_cross_edition_reservation_is_reviewed_and_idempotent_over_http(self):
+        service = self.start()
+        self.request_http(service,'/publications',self.demo['incident'])
+        booking = {'text':'microscope intake',
+                   'context':{'purpose':'reservations','reservation':[10000,12000]},'limit':4}
+        first_status, first = self.request_http(service,ENDPOINT,booking)
+        self.assertEqual(first_status,200)
+        self.assertEqual(first['status'],'manual-review')
+        self.assertEqual(first['reservation']['segment_count'],2)
+        self.assertEqual([s['cursor'] for s in first['reservation']['segments']],[1,2])
+        # Retrying the unchanged booking over HTTP returns the identical receipt.
+        _, second = self.request_http(service,ENDPOINT,booking)
+        self.assertEqual(second['receipt'],first['receipt'])
+        # A reader cannot evaluate a reservation that extends past the clock.
+        future = dict(booking, context={'purpose':'reservations','reservation':[11000,13000]})
+        denied_status, denied = self.request_http(service,ENDPOINT,future,key='field-reader-local')
+        self.assertEqual(denied_status,400)
+        self.assertIn('only operators',denied['error'])
